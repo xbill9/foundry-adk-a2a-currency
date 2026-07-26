@@ -1,0 +1,58 @@
+# Implementation plan
+
+## Phase 1 — deterministic local core
+
+- Implement input validation and result types.
+- Add a fake exchange-rate provider.
+- Add quote comparison with configurable tolerance.
+- Expand unit tests for rounding, mismatches, stale data, and failures.
+- Define the JSON result schema used by both adapters.
+
+Exit condition: tests run without cloud credentials or model calls.
+
+## Phase 2 — MCP baseline
+
+- Wrap the provider in an MCP server.
+- Add a local MCP client adapter behind `ExchangeRateTool`.
+- Exercise tool approval behavior and malicious tool-output cases.
+- Capture component latency and trace IDs.
+
+Exit condition: `mcp_only` passes the basic, validation, and failure cases.
+
+## Phase 3 — Google ADK over A2A
+
+- Point to the existing currency-agent repository and pin a commit.
+- Expose/verify its A2A v1.0 agent card and JSON-RPC endpoint.
+- Implement `RemoteCurrencyAgent` with the Microsoft Agent Framework A2A client.
+- Record any schema or protocol translation required.
+
+Exit condition: `a2a_only` works locally and its failures are typed.
+
+## Phase 4 — Microsoft Foundry hosting
+
+- Validate the current Agent Framework hosted-agent quickstart.
+- Add preview dependencies and immediately pin known-good versions.
+- Adapt the coordinator to the Responses protocol.
+- Deploy with `azd`.
+- Use Entra identity/Foundry project connections instead of embedded secrets.
+
+Exit condition: a remote Foundry endpoint completes all three modes.
+
+## Phase 5 — evaluation
+
+- Expand `cases.jsonl` to 30–50 cases.
+- Run repeated warm and cold trials.
+- Export raw JSON/CSV and a reproducible summary.
+- Calculate success rate, relative numeric error, tool-selection accuracy, A2A
+  completion, recovery, median/p95 latency, tokens, and estimated cost.
+- Manually inspect and classify failures.
+
+Exit condition: every published chart can be regenerated from retained raw data.
+
+## Phase 6 — publication
+
+- Add a final architecture diagram.
+- Document exact versions, region, model, dates, and pricing assumptions.
+- Write from `docs/ARTICLE_OUTLINE.md`.
+- State preview limitations and distinguish observed facts from interpretation.
+- Publish only measured claims backed by reproducible results.
