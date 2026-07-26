@@ -1,0 +1,6 @@
+# Direct dependencies resolved and import-validated on 2026-07-26.
+agent-framework-core==1.12.1
+agent-framework-foundry==1.10.3
+agent-framework-foundry-hosting==1.0.0b260722
+azure-identity==1.25.3
+pydantic==2.13.4

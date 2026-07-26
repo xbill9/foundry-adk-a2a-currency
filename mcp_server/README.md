@@ -1,5 +1,19 @@
 # Exchange-rate MCP server
 
+## Local implementation
+
+Install the project and launch the stdio server:
+
+```bash
+pip install -e .
+currency-mcp-server
+```
+
+The local server uses deterministic fixture rates so it can be tested without
+network access or credentials. It supports MCP JSON-RPC `initialize`, `ping`,
+`tools/list`, and `tools/call`. Replace `StaticRateProvider` with a live provider
+adapter for benchmark runs, retaining its timestamp and provider identity.
+
 Expose a deliberately small tool surface:
 
 ```text
@@ -27,4 +41,3 @@ Requirements:
 - never place credentials in tool output or traces;
 - add a deterministic fake provider for tests; and
 - require approval for consequential tools, although this MVP is read-only.
-

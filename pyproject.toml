@@ -9,9 +9,13 @@ description = "Cross-cloud Microsoft Foundry, Microsoft Agent Framework, MCP, an
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "azure-identity>=1.19",
   "pydantic>=2.10",
 ]
+
+[project.scripts]
+currency-benchmark = "coordinator.cli:main"
+currency-evaluate = "evaluations.runner:main"
+currency-mcp-server = "mcp_server.server:main"
 
 [project.optional-dependencies]
 # Add and pin preview Microsoft/Google/MCP packages after validating the current
@@ -24,7 +28,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["coordinator*", "evaluations*"]
+include = ["coordinator*", "evaluations*", "mcp_server*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -32,4 +36,3 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-

@@ -1,5 +1,4 @@
 .env
-.venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -9,6 +8,7 @@ dist/
 build/
 *.egg-info/
 evaluations/results/*.json
+evaluations/results/*.jsonl
 evaluations/results/*.csv
 .azure/
-
+.azure

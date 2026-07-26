@@ -2,6 +2,8 @@
 
 ## Phase 1 — deterministic local core
 
+Status: implemented and locally verified.
+
 - Implement input validation and result types.
 - Add a fake exchange-rate provider.
 - Add quote comparison with configurable tolerance.
@@ -12,10 +14,19 @@ Exit condition: tests run without cloud credentials or model calls.
 
 ## Phase 2 — MCP baseline
 
-- Wrap the provider in an MCP server.
-- Add a local MCP client adapter behind `ExchangeRateTool`.
-- Exercise tool approval behavior and malicious tool-output cases.
-- Capture component latency and trace IDs.
+Status: local stdio server and client adapter implemented; `mcp_only` (and
+`verified`) run end-to-end over stdio JSON-RPC via
+`currency-benchmark --transport mcp-stdio`. Malicious tool text is exercised
+at the deterministic layer (carried as opaque data). Client approval flows,
+model-level injection resistance, and hosted trace capture remain unobserved.
+
+- Wrap the provider in an MCP server. — done
+- Add a local MCP client adapter behind `ExchangeRateTool`. — done
+  (`coordinator/mcp_stdio.py`)
+- Exercise tool approval behavior and malicious tool-output cases. — partial;
+  approval flows need a real MCP client host.
+- Capture component latency and trace IDs. — per-quote latency captured;
+  trace IDs need OpenTelemetry wiring.
 
 Exit condition: `mcp_only` passes the basic, validation, and failure cases.
 

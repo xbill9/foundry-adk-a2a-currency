@@ -65,27 +65,72 @@ docs/              Architecture, implementation plan, and article guidance
 tests/             Fast deterministic tests
 ```
 
-## Start here
+## Run locally
 
-1. Read [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
-2. Copy `.env.example` to `.env` and fill in non-secret endpoint/configuration
-   values. Never commit `.env`.
-3. Create a Python environment and install development dependencies:
+The repository includes a credential-free implementation with deterministic
+fixture rates. Fixture results exercise the orchestration and protocols; they
+are not live financial quotes.
+
+1. Install the project and development dependencies for your user account:
 
    ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install -e ".[dev]"
+   pip3 install --user -e ".[dev]"
    ```
 
-4. Run the local deterministic tests:
+2. Run the local deterministic tests:
 
    ```bash
    pytest
    ```
 
-5. Replace the adapter placeholders only after confirming the current preview
-   SDK examples in Microsoft Learn.
+3. Exercise all three paths from the CLI:
+
+   ```bash
+   currency-benchmark 100 USD CAD EUR --mode mcp_only
+   currency-benchmark 100 USD CAD EUR --mode a2a_only
+   currency-benchmark 100 USD CAD EUR --mode verified --json
+   ```
+
+   Add `--transport mcp-stdio` to route the rate tool through the local MCP
+   stdio server (spawned as a subprocess) instead of the in-process fixture.
+
+4. Run the 38-case benchmark matrix (114 records). Raw JSONL goes to `--output`;
+   a per-mode summary (success rate, nearest-rank median/p95 latency, agreement
+   rate) prints to stderr and can be written with `--summary`:
+
+   ```bash
+   currency-evaluate --output /tmp/currency-results.jsonl --summary /tmp/currency-summary.json
+   ```
+
+5. Start the local MCP stdio server:
+
+   ```bash
+   currency-mcp-server
+   ```
+
+   It implements `initialize`, `ping`, `tools/list`, and `tools/call` for the
+   `convert_currency` tool using newline-delimited JSON-RPC. Configure an MCP
+   client to launch that command over stdio.
+
+## Deploy the hosted coordinator
+
+The Foundry deployment uses Python 3.13 remote dependency resolution and does
+not create or require a local isolated Python environment.
+
+```bash
+az login
+azd auth login
+azd provision
+azd deploy
+```
+
+Direct hosted-agent dependencies are pinned in `requirements.txt`. Update those
+pins only after a new end-to-end deployment has been verified, and retain the
+working versions with the benchmark evidence.
+
+Cloud deployment remains adapter work: copy `.env.example` to `.env`, keep it
+uncommitted, and validate current preview SDK examples before pinning Microsoft
+Agent Framework, Foundry, Google ADK, and A2A packages.
 
 ## Three benchmark modes
 
@@ -95,7 +140,21 @@ tests/             Fast deterministic tests
 | `a2a_only` | Foundry coordinator delegates to ADK | Measure remote-agent behavior |
 | `verified` | MCP result checked by ADK over A2A | Accuracy/overhead tradeoff |
 
-## Definition of done
+## Local implementation status
+
+- Implemented: domain validation, `Decimal` cross-rate arithmetic, deterministic
+  provider, three coordinator modes, concurrent verification, typed adapter
+  failures, fallback policy, disagreement/staleness warnings, CLI, MCP stdio
+  server and client adapter (subprocess JSON-RPC round trip), per-mode
+  evaluation summaries, 38 evaluation cases, and deterministic tests.
+- Not yet observed: live provider behavior, Google ADK interoperability,
+  MCP over a network transport, token usage, or cloud cost. Those claims
+  require configured downstream services and retained benchmark evidence.
+- Observed on 2026-07-26: Foundry provisioning, Entra-authenticated deployment,
+  an active Responses-protocol hosted agent, trace correlation, model tool
+  selection, and deterministic verified output. See `infra/README.md`.
+
+## Full benchmark definition of done
 
 - A fresh user can reproduce the local tests from the README.
 - A deployed coordinator calls both MCP and A2A endpoints.
