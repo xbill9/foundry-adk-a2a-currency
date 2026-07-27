@@ -1,171 +1,228 @@
 ---
-title: Hosting a Cross-Cloud Currency Agent on Microsoft Foundry with the Agent Framework
+title: Can Microsoft Foundry Talk to Google ADK? Building and Benchmarking a Cross-Cloud A2A Agent
 published: false
-description: Deploying a Python Microsoft Agent Framework coordinator to Azure's Microsoft Foundry with azd, Entra ID, and a deterministic MCP/A2A benchmark harness.
-tags: azure, ai, python, agents
+series: A2A
+tags: aiagent,googleadk,a2aprotocol,azure
 ---
 
-*This is a build log, not a benchmark report. Everything below labeled "observed" was run on 2026-07-26 in `eastus2` against real Azure infrastructure; everything labeled "pending" has not been measured yet, and I'm not going to pretend otherwise.*
+#### Two Clouds, One Currency Question
 
-## The question
+Most Agent-to-Agent (A2A) protocol demos stop at "look, the request succeeded." That's not interoperability — that's a smoke test. This article is about going further: a Microsoft Agent Framework coordinator, hosted on Microsoft Foundry in Azure, that discovers and delegates to a Google ADK agent running on Cloud Run in GCP — and then measures what that cross-cloud hop actually costs.
 
-Agent-to-Agent (A2A) protocol demos usually stop at "look, the request succeeded." That's not interoperability — that's a smoke test. The real questions are:
+The questions, with numbers instead of vibes:
 
-1. Can a Microsoft Foundry–hosted Agent Framework agent discover and invoke a Google ADK agent through an A2A agent card, with no framework-specific glue?
-2. What latency and token overhead does remote-agent verification actually add?
-3. Does verifying an MCP tool result with an independent remote agent improve correctness or failure recovery enough to justify that overhead?
+1. Can a Foundry-hosted Agent Framework agent invoke a Google ADK agent through an A2A agent card, with no framework-specific glue?
+2. What latency does remote-agent verification add?
+3. Does independently verifying an MCP tool result over A2A improve correctness enough to justify the overhead?
 
-To answer those with numbers instead of vibes, I'm building a small interoperability lab: a currency-conversion coordinator that can answer the same question three ways and compare the results.
+#### Reduce, Re-Use, Re-Cycle!
+
+This builds directly on the currency agent from the previous articles in this series:
+
+[Getting Started with MCP, ADK and A2A | Google Codelabs](https://codelabs.developers.google.com/codelabs/currency-agent#0)
+
+[GitHub - xbill9/currency-agent](https://github.com/xbill9/currency-agent)
+
+That agent — ADK, Gemini, a FastMCP exchange-rate server backed by the free [Frankfurter API](https://www.frankfurter.dev/) — becomes the *remote verifier* in this project. The new repo wraps it in a benchmark harness:
+
+[GitHub - xbill9/foundry-adk-a2a-currency](https://github.com/xbill9/foundry-adk-a2a-currency)
+
+#### The Architecture
 
 ```text
-CLI / test runner
-       |
-Microsoft Foundry hosted agent
-Microsoft Agent Framework (Python)
-       |
-       +-- MCP --> exchange-rate server
-       |
-       +-- A2A v1.0 --> Google ADK currency agent
-       |
-       +-- OpenTelemetry traces + evaluation results
+You (Responses protocol, Entra ID)
+      |
+Microsoft Foundry hosted agent          (Azure, eastus2, gpt-5-mini)
+Microsoft Agent Framework coordinator
+      |
+      +-- MCP stdio --> Frankfurter rates      (in-container)
+      |
+      +-- A2A v1.0 --> Cloud Run               (GCP, us-central1)
+                          |
+                       Google ADK agent        (gemini-2.5-flash)
+                          |
+                       MCP HTTP --> Frankfurter rates
 ```
 
-Three benchmark modes:
+The coordinator answers every conversion three ways:
 
 | Mode | What happens | Why it exists |
 |---|---|---|
 | `mcp_only` | Coordinator calls the rate tool | Baseline |
 | `a2a_only` | Coordinator delegates to the remote ADK agent | Measure remote-agent behavior |
-| `verified` | MCP result is independently checked over A2A | The accuracy/overhead tradeoff |
+| `verified` | MCP result independently checked over A2A | The accuracy/overhead tradeoff |
 
-This post covers the part that's done: the deterministic core, the MCP loop, and — the Azure part — getting the coordinator hosted on Microsoft Foundry with `azd` and Entra ID.
+Both sides read the same Frankfurter daily reference rates on purpose: when the two clouds disagree, that measures *protocol and model* behavior, not data-source skew.
 
-## Rule one: the model never does math
+#### Rule One: the Model Never Does Math
 
-Currency conversion is a terrible job for an LLM and a great job for `Decimal`. The whole domain layer is framework-independent Python with pydantic models, and the comparator judges agreement by relative numeric difference — no model ever gets asked "do these numbers look the same to you?"
+Currency conversion is a terrible job for an LLM and a great job for `Decimal`. The domain layer is framework-independent Python with pydantic models, and agreement is judged by relative numeric difference — no model is ever asked "do these numbers look the same to you?"
 
 ```python
-denominator = abs(primary.converted_amount)
 difference = abs(primary.converted_amount - verifier.converted_amount)
-relative = difference / denominator if denominator else Decimal(0)
+relative = difference / abs(primary.converted_amount)
 agreed = relative <= tolerance  # default 0.005
 ```
 
-The coordinator's failure policy is explicit rather than emergent:
+The failure policy is explicit rather than emergent:
 
-- MCP fails, A2A succeeds → return the remote result, clearly labeled unverified.
+- MCP fails, A2A succeeds → return the remote result, labeled unverified.
 - A2A fails, MCP succeeds → return the tool result with a "verification unavailable" warning.
-- Both succeed but disagree beyond tolerance → return **both** and warn. Never silently pick the model's favorite.
+- Both succeed but disagree → return **both** and warn. Never silently pick the model's favorite.
 - Both fail → return a typed failure (`validation`, `provider`, `authentication`, `transport`, `timeout`, `protocol`). Never fabricate a rate.
 
-Every adapter failure is caught at one boundary and converted into one of those typed kinds, because "which layer broke" is one of the research questions.
+"Which layer broke" is a research question, so every adapter failure is converted into exactly one of those kinds at one boundary.
 
-## The MCP loop, end to end
+#### The Wire Fight: A2A v0.3.0 vs v1.0
 
-The exchange-rate tool is a real MCP stdio server — `initialize`, `notifications/initialized`, `tools/list`, `tools/call` over newline-delimited JSON-RPC — plus a client adapter that spawns it as a subprocess. One detail worth knowing if you implement MCP by hand: the spec distinguishes *protocol* errors (JSON-RPC error objects, e.g. malformed arguments) from *tool execution* failures, which are reported in-band:
+Here is the headline interoperability lesson. The first attempt to point the Microsoft Agent Framework A2A client at the existing currency agent died instantly:
 
-```json
-{"content": [{"type": "text", "text": "unsupported currency: XYZ"}], "isError": true}
+```text
+a2a.utils.errors.MethodNotFoundError: Method not found
 ```
 
-The client maps the first to a `protocol` failure and the second to a `provider` failure, so misclassification shows up in the benchmark data instead of being flattened into a generic error.
+Root cause: a clean protocol-version skew with **no negotiation**.
 
-Locally, a 38-case matrix (validation, cross-rates, precision, injected timeouts, stale rates, disagreement, malicious tool text) runs in all three modes — 114 records, deterministic, no credentials, with per-mode success rate, nearest-rank median/p95 latency, and agreement rate. Rates are fixtures, not live quotes; the point is exercising the orchestration and protocols, not shipping a currency API.
+- The Microsoft client (`agent-framework-a2a`, requires `a2a-sdk>=1.0`) calls the A2A v1.0 JSON-RPC method `SendMessage`.
+- The existing ADK agent (`a2a-sdk 0.3.x`) only routes the v0.3.0 method `message/send`.
+- The client fetches the agent card — which says `protocolVersion: 0.3.0` — and calls the v1.0 method anyway.
 
-## The Azure part: hosting on Microsoft Foundry
+Worse, the two ecosystems had mutually exclusive dependency pins at the time of writing:
 
-Here's what "deploy an Agent Framework agent to Foundry" actually looks like today.
+| Package | a2a-sdk requirement |
+|---|---|
+| `agent-framework-a2a 1.0.0b260721` | `>=1.0.0,<2` |
+| `google-adk 2.1.0 – 2.4.0` | `>=0.3.4,<0.4` |
+| `google-adk 2.5.0` | `>=0.3.4,<2` ✅ |
+| `a2ui-agent-sdk` (through 0.4.0) | `<0.4.0` ❌ |
 
-**Versions observed working on 2026-07-26** (preview software; pin what works, expect drift):
+`google-adk 2.5.0` is the first release that allows `a2a-sdk 1.x` — but the A2UI extension from the previous article still pins the old protocol. So the benchmark agent is the currency agent with A2UI removed, pinned to `google-adk 2.5.0` + `a2a-sdk 1.1.2`. Separate `uv` virtualenvs keep both worlds installable on one machine; the wire protocol is what has to match.
 
-- Azure Developer CLI `1.28.1`, `microsoft.foundry` azd extension `1.0.0-beta.2`
-- Python `3.13`, `agent-framework-core 1.12.1`, `agent-framework-foundry 1.10.3`, `agent-framework-foundry-hosting 1.0.0b260722`, `azure-identity 1.25.3`
-- Region `eastus2`, model `gpt-5-mini` version `2025-08-07`, Global Standard
+Two more v1.0 observations worth knowing:
 
-The entire hosted agent is one file. `FoundryChatClient` authenticates with `DefaultAzureCredential` — no API keys anywhere — and `ResponsesHostServer` exposes the agent over the Responses protocol:
+- The v1.0 agent card moved `url`/`protocolVersion` into a `supportedInterfaces` array.
+- ADK auto-advertises MCP tools (`get_exchange_rate`) as A2A skills on the card — your remote agent's card documents its toolbox for free.
+
+After the version alignment, the answer to research question 1 is **yes**: the Microsoft Agent Framework client consumed the ADK-generated card and delegated over A2A v1.0 with no schema translation beyond prompting the agent to answer in parseable JSON.
+
+#### Hosting the Coordinator on Microsoft Foundry
+
+Versions observed working (preview software; pin what works, expect drift): Azure Developer CLI `1.28.1`, `microsoft.foundry` azd extension `1.0.0-beta.2`, Python `3.13`, `agent-framework-core 1.12.1`, `agent-framework-foundry 1.10.3`, `agent-framework-foundry-hosting 1.0.0b260722`, region `eastus2`, model `gpt-5-mini` (`2025-08-07`, Global Standard).
+
+The entire hosted agent is one file. `FoundryChatClient` authenticates with `DefaultAzureCredential` — no API keys anywhere on the Azure side — and `ResponsesHostServer` exposes it over the Responses protocol:
 
 ```python
-client = FoundryChatClient(
-    project_endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"],
-    model=os.environ["AZURE_AI_MODEL_DEPLOYMENT_NAME"],
-    credential=DefaultAzureCredential(),
-)
 agent = Agent(
-    client=client,
-    name="currency-interoperability-coordinator",
-    instructions=(
-        "For every conversion request, call run_currency_benchmark. "
-        "Never calculate or verify arithmetic yourself. ..."
+    client=FoundryChatClient(
+        project_endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"],
+        model=os.environ["AZURE_AI_MODEL_DEPLOYMENT_NAME"],
+        credential=DefaultAzureCredential(),
     ),
+    name="currency-interoperability-coordinator",
+    instructions="For every conversion request, call run_currency_benchmark. "
+                 "Never calculate or verify arithmetic yourself. ...",
     tools=[run_currency_benchmark],
-    default_options={"store": False},
 )
 ResponsesHostServer(agent).run()
 ```
 
-The infrastructure is declared in `azure.yaml` — the `microsoft.foundry` provider provisions the Foundry account/project, the model deployment, and the hosted agent container in one shot:
+The adapters behind that tool are selected by environment variables (`CURRENCY_A2A_ENDPOINT`, `CURRENCY_RATE_PROVIDER`, `CURRENCY_RATE_TRANSPORT`, `CURRENCY_TIMEOUT_SECONDS`), passed through `azure.yaml`. Version 1 shipped with deterministic fixtures; version 2 flipped the env vars and went live without touching code.
 
-```yaml
-services:
-    ai-project:
-        host: azure.ai.project
-        deployments:
-            - model: { format: OpenAI, name: gpt-5-mini, version: "2025-08-07" }
-              sku: { name: GlobalStandard, capacity: 50 }
-    foundry-adk-a2a-currency:
-        host: azure.ai.agent
-        codeConfiguration:
-            dependencyResolution: remote_build
-            entryPoint: main.py
-            runtime: python_3_13
-        protocols:
-            - protocol: responses
-              version: 2.0.0
-infra:
-    provider: microsoft.foundry
-```
+The gotcha that will probably bite you too: control-plane roles (Owner/Contributor) are **not** enough to deploy. The deploying identity also needs the Foundry Project Manager *data-plane* role (definition `eadc314b-1a2d-4efa-be10-5d325db5065e`) at the Foundry account scope.
 
-Then:
+#### The Google Side: ADK on Cloud Run
+
+The benchmark agent container colocates two processes: the FastMCP Frankfurter server on localhost and the A2A app on `$PORT`. The Gemini key comes from Secret Manager — never an env literal:
 
 ```bash
-az login
-azd auth login
-azd provision
-azd deploy
+gcloud secrets create gemini-api-key --data-file="$HOME/gemini.key"
+gcloud run deploy currency-adk-a2a \
+  --source adk_agent --region us-central1 \
+  --allow-unauthenticated --min-instances=0 --max-instances=2 \
+  --set-secrets "GOOGLE_API_KEY=gemini-api-key:latest" \
+  --set-env-vars "MCP_SERVER_URL=http://127.0.0.1:8081/mcp,GENAI_MODEL=gemini-2.5-flash"
 ```
 
-`remote_build` dependency resolution means no local Python packaging gymnastics — direct dependencies are pinned in `requirements.txt` and resolved during the cloud build.
+`--min-instances=0` means the verifier costs nothing while idle. (Ask me how I know to check `min-instances` on old GPU services. Actually, don't.)
 
-### The gotcha that will probably bite you too
+#### How to Run It
 
-The first deployment failed. Control-plane roles (Owner/Contributor on the subscription) are **not** enough: the deploying identity also needs the Foundry **Project Manager data-plane role**. Assigning role definition `eadc314b-1a2d-4efa-be10-5d325db5065e` at the Foundry account scope fixed it. If your `azd deploy` fails with an authorization error after a clean provision, check the data plane before you start bisecting your template.
+Everything local runs credential-free on fixtures first:
 
-### Observed results (one smoke test, not a benchmark)
+```bash
+git clone https://github.com/xbill9/foundry-adk-a2a-currency
+cd foundry-adk-a2a-currency
+pip3 install --user -e ".[dev]"
+pytest                      # 35 deterministic tests, no cloud, no model calls
+currency-benchmark 100 USD EUR --mode verified --transport mcp-stdio
+```
 
-- Provisioning completed in `eastus2`; hosted agent version 1 reached `active`.
-- A remote Responses invocation went through `gpt-5-mini`, which correctly called the deterministic benchmark function instead of doing arithmetic itself, and returned two verified quotes with exact `Decimal` values and fixture labeling preserved.
-- End-to-end server response time: **26.246 s**; time to first byte: **8.256 s**. That is a single cold-ish invocation — I'm publishing it as an anecdote, not a latency claim. Real median/p95 numbers come from repeated warm and cold trials in the evaluation phase.
+To go live locally, start the ADK agent (needs `GOOGLE_API_KEY`):
 
-Also observed: trace correlation through the hosted runtime, and the model respecting "never calculate arithmetic yourself" — the instructions treat the LLM as a router and formatter, and the deterministic layer as the system of record.
+```bash
+cd adk_agent && uv sync
+MCP_SERVER_URL=http://127.0.0.1:8081/mcp uv run uvicorn agent:a2a_app --port 10001
+```
 
-## Trust boundaries worth stating out loud
+and point the benchmark at it:
 
-- Client input is untrusted (validated, normalized ISO codes, positive finite `Decimal` amounts).
-- MCP tool descriptions and outputs are untrusted model context — the eval matrix includes a malicious-tool-text case, and the deterministic layer carries hostile text as opaque data. Model-level injection resistance is *pending*, and gets measured on the hosted path.
-- A2A agent cards and remote messages are untrusted remote content.
-- Authentication proves identity, not data correctness — which is exactly why the `verified` mode exists.
+```bash
+CURRENCY_RATE_PROVIDER=frankfurter currency-benchmark 250 GBP USD JPY \
+  --mode verified --transport mcp-stdio \
+  --a2a-endpoint http://127.0.0.1:10001 --timeout-seconds 60
+```
 
-## What's pending, honestly
+The full evaluation matrix (fault-free cases live, fault-injection cases deterministic — you cannot order a live agent to time out on demand):
 
-Not yet observed, and therefore not yet claimed:
+```bash
+currency-evaluate --a2a-endpoint http://127.0.0.1:10001 --live-rates \
+  --output results.jsonl --summary summary.json
+```
 
-- Live exchange-rate provider behavior (current rates are deterministic fixtures).
-- The actual Google ADK agent over A2A v1.0 — agent-card discovery, JSON-RPC delegation, and whatever schema translation turns out to be required. Foundry's incoming A2A endpoint is preview, text-modality, non-streaming.
-- MCP over a network transport (the local loop is stdio).
-- Token usage and cost per mode, and real latency distributions.
+The full cross-cloud deployment is one script — Secret Manager, Cloud Run, then `azd deploy`:
 
-When those run, every published chart will be regenerable from retained raw JSONL — the runner already emits it.
+```bash
+bash infra/deploy_live.sh
+```
 
-Source: https://github.com/xbill9/foundry-adk-a2a-currency
+#### Results
 
-If you've wired an Agent Framework agent to a Google ADK agent over A2A — especially if you hit card or schema mismatches — I'd genuinely like to hear what broke.
+The 38-case matrix (validation, cross-rates, precision, injected timeouts, stale rates, disagreement, malicious tool text) ran in all three modes — 114 records, raw JSONL retained in the repo so every number below is regenerable.
+
+| Mode | Success | Median latency | p95 latency |
+|---|---|---|---|
+| `mcp_only` | 100% | 297 ms | 1.09 s |
+| `a2a_only` (live Gemini) | 100% | 1.69 s | 4.82 s |
+| `verified` (live) | 100% | 1.71 s | 4.15 s |
+
+The two numbers I care most about:
+
+- **All 60 live-adapter records agreed within the 0.5% tolerance.** The only disagreement in the entire run was the deliberately injected fault case — which the verifier flagged, exactly as designed.
+- **Verified mode costs roughly what the A2A call costs**, because MCP and A2A run concurrently. Independent verification added ~1.4 s of median latency over the MCP baseline, not the sum of both paths.
+
+On the fully hosted path (Azure coordinator → GCP agent), the remote Foundry endpoint completed all three modes: `mcp_only` in 0.71 s, `verified` in 2.7 s with `agreed: true` and `relative_difference: 0`. One warm-path anecdote, not a distribution — repeated warm/cold trials and token/cost accounting are the remaining evaluation work.
+
+#### Lessons Learned
+
+1. **A2A version skew fails loud but late.** The client happily fetched a v0.3.0 card and then called v1.0 methods. Check the `a2a-sdk` major version on *both* sides before you debug anything else; `MethodNotFoundError` is the signature.
+2. **Extension packages can pin you to an old protocol.** A2UI held the whole agent at A2A v0.3.0. Protocol-adjacent extras deserve a dependency audit before you commit to them.
+3. **Default timeouts assume one cloud.** The coordinator's 10 s per-adapter timeout was generous locally and fatal cross-cloud: a Cloud Run cold start plus multi-target Gemini generation blew straight through it. It's now configurable, set to 60 s for remote endpoints.
+4. **Cold starts don't just add latency — they change behavior.** One cold-start reply omitted one of the requested targets entirely. Because parsing is strict, it surfaced as a typed `protocol` failure instead of a silently incomplete answer. Design for partial replies.
+5. **Preview deploy tooling has transient moods.** One `azd deploy` died with `AzureDeveloperCLICredential: signal: killed` and succeeded unchanged on retry. Retry before you bisect.
+6. **IPv6 can hang quietly.** Frankfurter calls from some sandboxed environments hang on IPv6 and surface as empty-message timeouts. Pinning the client socket to IPv4 fixed it — the same workaround the original currency agent shipped with, which I removed as "sandbox-only" and then reinstated a day later. Respect the workarounds you inherit.
+7. **Keep the model out of the arithmetic.** Both `gpt-5-mini` and `gemini-2.5-flash` respected "call the tool, never calculate" — and because all math is `Decimal` in deterministic code, agreement checks compare numbers, not model prose.
+8. **Same-source verification isolates the protocol.** Pointing both paths at Frankfurter means a disagreement can only come from the protocol, the model, or the code. With live data on both sides: zero false disagreements in 60 records.
+
+#### So When is A2A Verification Worth It?
+
+Based on what's measured so far: the accuracy delta on the happy path is zero — both paths read the same rates and agree. What you're actually buying for your ~1.4 s is **independent failure detection**: a second implementation, on a second cloud, that will loudly disagree when a tool is compromised, stale, or wrong. The injected-fault case shows the mechanism works; the malicious-tool-text and hosted-injection cases are where that budget earns its keep. If your tool result feeds a decision that matters, one extra second for a cross-checked answer is cheap. If it's a chatbot rate lookup — `mcp_only` at 297 ms is your friend.
+
+#### Source
+
+Everything — coordinator, benchmark agent, deploy script, evaluation cases, and the raw results behind every table above:
+
+[GitHub - xbill9/foundry-adk-a2a-currency](https://github.com/xbill9/foundry-adk-a2a-currency)
+
+Upstream agent pinned at [xbill9/currency-agent@aeef3c4](https://github.com/xbill9/currency-agent).
+
+If you've wired a Microsoft Agent Framework agent to a Google ADK agent over A2A — especially if you hit card or version mismatches I didn't — I'd genuinely like to hear what broke.
