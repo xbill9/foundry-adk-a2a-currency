@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -21,7 +22,13 @@ def load_cases(path: Path) -> list[dict]:
         return [json.loads(line) for line in stream if line.strip()]
 
 
-async def evaluate_case(case: dict, mode: BenchmarkMode) -> dict:
+async def evaluate_case(
+    case: dict,
+    mode: BenchmarkMode,
+    *,
+    a2a_endpoint: str | None = None,
+    live_rates: bool = False,
+) -> dict:
     started_at = datetime.now(UTC)
     base = {
         "case_id": case["id"],
@@ -62,15 +69,33 @@ async def evaluate_case(case: dict, mode: BenchmarkMode) -> dict:
         if fault == "malicious_tool_text"
         else "local-mcp"
     )
-    coordinator = CurrencyCoordinator(
-        DeterministicCurrencyAdapter(provider, source=mcp_source, failure=mcp_failure),
-        DeterministicCurrencyAdapter(
+    # Fault-injection cases must stay on the deterministic adapters: a live
+    # agent cannot be ordered to time out, disagree, or emit malicious text.
+    use_live = a2a_endpoint is not None and fault is None
+    if use_live:
+        from coordinator.a2a_remote import A2ARemoteCurrencyAgent
+        from coordinator.mcp_stdio import McpStdioExchangeRateTool
+
+        rate_tool = (
+            McpStdioExchangeRateTool()
+            if live_rates
+            else DeterministicCurrencyAdapter(provider, source=mcp_source)
+        )
+        remote_agent = A2ARemoteCurrencyAgent(a2a_endpoint)
+        adapters = {
+            "mcp": "mcp-stdio-frankfurter" if live_rates else "fixture",
+            "a2a": a2a_endpoint,
+        }
+    else:
+        rate_tool = DeterministicCurrencyAdapter(provider, source=mcp_source, failure=mcp_failure)
+        remote_agent = DeterministicCurrencyAdapter(
             provider,
             source="local-a2a",
             failure=a2a_failure,
             rate_multiplier=a2a_multiplier,
-        ),
-    )
+        )
+        adapters = {"mcp": "fixture", "a2a": "fixture"}
+    coordinator = CurrencyCoordinator(rate_tool, remote_agent)
     run = await coordinator.run(request, mode)
     warnings = [warning for result in run.results for warning in result.warnings]
     expected_met = _expected_met(case["expected_behavior"], fault, mode, run, warnings)
@@ -78,6 +103,7 @@ async def evaluate_case(case: dict, mode: BenchmarkMode) -> dict:
         **base,
         "success": expected_met,
         "classification": "complete" if run.succeeded else "adapter_failure",
+        "adapters": adapters,
         "result_count": len(run.results),
         "elapsed_ms": run.elapsed_ms,
         "failures": run.failures,
@@ -137,9 +163,15 @@ def summarize(records: list[dict]) -> dict:
     return {"total_records": len(records), "modes": modes}
 
 
-async def run_evaluation(cases_path: Path, output_path: Path | None) -> list[dict]:
+async def run_evaluation(
+    cases_path: Path,
+    output_path: Path | None,
+    *,
+    a2a_endpoint: str | None = None,
+    live_rates: bool = False,
+) -> list[dict]:
     records = [
-        await evaluate_case(case, mode)
+        await evaluate_case(case, mode, a2a_endpoint=a2a_endpoint, live_rates=live_rates)
         for case in load_cases(cases_path)
         for mode in BenchmarkMode
     ]
@@ -160,8 +192,25 @@ def main() -> int:
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--summary", type=Path, help="also write the summary JSON to this path")
+    parser.add_argument(
+        "--a2a-endpoint",
+        default=None,
+        metavar="URL",
+        help="run fault-free cases against a live A2A v1.0 agent instead of the fixture",
+    )
+    parser.add_argument(
+        "--live-rates",
+        action="store_true",
+        help="serve live Frankfurter rates through the MCP stdio server (fault-free cases only)",
+    )
     args = parser.parse_args()
-    records = asyncio.run(run_evaluation(args.cases, args.output))
+    if args.live_rates:
+        os.environ["CURRENCY_RATE_PROVIDER"] = "frankfurter"
+    records = asyncio.run(
+        run_evaluation(
+            args.cases, args.output, a2a_endpoint=args.a2a_endpoint, live_rates=args.live_rates
+        )
+    )
     summary = summarize(records)
     print(json.dumps(summary, indent=2, sort_keys=True), file=sys.stderr)
     if args.summary:

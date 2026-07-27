@@ -7,11 +7,12 @@ without changing the domain provider.
 
 import asyncio
 import json
+import os
 import sys
 from decimal import Decimal, InvalidOperation
 
 from coordinator.models import ConversionRequest
-from coordinator.providers import StaticRateProvider
+from coordinator.providers import FrankfurterRateProvider, RateProvider, StaticRateProvider
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -31,7 +32,7 @@ TOOL = {
 }
 
 
-async def dispatch(message: dict, provider: StaticRateProvider) -> dict | None:
+async def dispatch(message: dict, provider: RateProvider) -> dict | None:
     request_id = message.get("id")
     method = message.get("method")
     if request_id is None:
@@ -76,7 +77,7 @@ async def dispatch(message: dict, provider: StaticRateProvider) -> dict | None:
                 "source_currency": request.source_currency,
                 "target_currency": request.target_currencies[0],
                 "observed_at": observed_at.isoformat(),
-                "provider": "deterministic-fixture",
+                "provider": getattr(provider, "name", "deterministic-fixture"),
             }
             result = {
                 "content": [{"type": "text", "text": json.dumps(payload)}],
@@ -94,8 +95,14 @@ def _error(request_id: object, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+def select_provider() -> RateProvider:
+    if os.getenv("CURRENCY_RATE_PROVIDER", "fixture").lower() == "frankfurter":
+        return FrankfurterRateProvider()
+    return StaticRateProvider()
+
+
 def serve() -> None:
-    provider = StaticRateProvider()
+    provider = select_provider()
     while line := sys.stdin.readline():
         try:
             message = json.loads(line)

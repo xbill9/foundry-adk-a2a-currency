@@ -15,6 +15,8 @@ class StaticRateProvider:
     Values are currency units per USD. They are fixtures, not live financial data.
     """
 
+    name = "deterministic-fixture"
+
     DEFAULT_UNITS_PER_USD: Mapping[str, Decimal] = {
         "USD": Decimal(1),
         "CAD": Decimal("1.35"),
@@ -42,3 +44,40 @@ class StaticRateProvider:
         except KeyError as exc:
             raise ValueError(f"unsupported currency: {exc.args[0]}") from exc
         return target / source, self._observed_at
+
+
+class FrankfurterRateProvider:
+    """Live daily reference rates from the Frankfurter API.
+
+    The same upstream source the benchmark ADK agent uses, so verified-mode
+    comparisons against it measure protocol overhead rather than data skew.
+    """
+
+    name = "frankfurter-live"
+
+    def __init__(self, base_url: str = "https://api.frankfurter.dev/v1") -> None:
+        self._base_url = base_url
+
+    async def get_rate(self, source_currency: str, target_currency: str) -> tuple[Decimal, datetime]:
+        import httpx
+
+        if source_currency == target_currency:
+            return Decimal(1), datetime.now(UTC)
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.get(
+                    f"{self._base_url}/latest",
+                    params={"base": source_currency, "symbols": target_currency},
+                )
+                response.raise_for_status()
+                payload = response.json()
+            rate = Decimal(str(payload["rates"][target_currency]))
+            observed_at = datetime.fromisoformat(payload["date"]).replace(tzinfo=UTC)
+        except httpx.HTTPStatusError as exc:
+            raise ValueError(
+                f"unsupported currency pair {source_currency}/{target_currency}: "
+                f"HTTP {exc.response.status_code}"
+            ) from exc
+        except (httpx.HTTPError, KeyError) as exc:
+            raise ValueError(f"frankfurter request failed: {exc}") from exc
+        return rate, observed_at

@@ -7,8 +7,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
-evaluations/results/*.json
-evaluations/results/*.jsonl
 evaluations/results/*.csv
 .azure/
 .azure

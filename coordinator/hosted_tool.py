@@ -1,6 +1,12 @@
-"""Deterministic function tool exposed to the hosted coordinator."""
+"""Function tool exposed to the hosted coordinator.
+
+Defaults to deterministic fixture adapters so it runs without credentials.
+Set ``CURRENCY_A2A_ENDPOINT`` (and optionally ``CURRENCY_RATE_PROVIDER=frankfurter``
+with ``CURRENCY_RATE_TRANSPORT=mcp-stdio``) to exercise the live protocol stack.
+"""
 
 import json
+import os
 from decimal import Decimal, InvalidOperation
 
 from pydantic import ValidationError
@@ -39,9 +45,18 @@ async def run_currency_benchmark(
         return json.dumps({"error": "invalid_request", "detail": str(exc)})
 
     provider = StaticRateProvider()
-    coordinator = CurrencyCoordinator(
-        DeterministicCurrencyAdapter(provider, source="hosted-local-mcp"),
-        DeterministicCurrencyAdapter(provider, source="hosted-local-a2a"),
-    )
+    if os.getenv("CURRENCY_RATE_TRANSPORT") == "mcp-stdio":
+        from coordinator.mcp_stdio import McpStdioExchangeRateTool
+
+        rate_tool = McpStdioExchangeRateTool()
+    else:
+        rate_tool = DeterministicCurrencyAdapter(provider, source="hosted-local-mcp")
+    if a2a_endpoint := os.getenv("CURRENCY_A2A_ENDPOINT"):
+        from coordinator.a2a_remote import A2ARemoteCurrencyAgent
+
+        remote_agent = A2ARemoteCurrencyAgent(a2a_endpoint, source="hosted-adk-a2a")
+    else:
+        remote_agent = DeterministicCurrencyAdapter(provider, source="hosted-local-a2a")
+    coordinator = CurrencyCoordinator(rate_tool, remote_agent)
     result = await coordinator.run(request, benchmark_mode)
     return result.model_dump_json()

@@ -54,22 +54,43 @@ Exit condition met: `a2a_only` works locally and its failures are typed.
 
 ## Phase 4 — Microsoft Foundry hosting
 
-- Validate the current Agent Framework hosted-agent quickstart.
-- Add preview dependencies and immediately pin known-good versions.
-- Adapt the coordinator to the Responses protocol.
-- Deploy with `azd`.
+Status: hosted agent version 1 deployed and active in eastus2 on 2026-07-26
+with deterministic adapters (see `infra/README.md` for versions and the smoke
+result). The hosted tool now switches to live adapters via environment
+variables (`CURRENCY_A2A_ENDPOINT`, `CURRENCY_RATE_PROVIDER`,
+`CURRENCY_RATE_TRANSPORT`), which `azure.yaml` passes through.
+
+- Validate the current Agent Framework hosted-agent quickstart. — done.
+- Add preview dependencies and immediately pin known-good versions. — done.
+- Adapt the coordinator to the Responses protocol. — done.
+- Deploy with `azd`. — done for version 1 (fixture adapters).
 - Use Entra identity/Foundry project connections instead of embedded secrets.
+  — done (`DefaultAzureCredential`).
+- Remaining: expose the ADK A2A agent on a public endpoint (e.g. Cloud Run),
+  set `CURRENCY_A2A_ENDPOINT`, and redeploy so the remote Foundry agent
+  completes all three modes against live protocols.
 
 Exit condition: a remote Foundry endpoint completes all three modes.
 
 ## Phase 5 — evaluation
 
-- Expand `cases.jsonl` to 30–50 cases.
-- Run repeated warm and cold trials.
-- Export raw JSON/CSV and a reproducible summary.
+Status: first full live run retained on 2026-07-27
+(`evaluations/results/live-2026-07-27.jsonl` + summary). 38 cases x 3 modes;
+fault-free cases ran against the live ADK agent (Gemini 2.5 Flash) and live
+Frankfurter rates over MCP stdio; fault cases stayed on deterministic
+injection. Success rate 1.0 in all modes. Median/p95 latency: mcp_only
+297/1086 ms, a2a_only 1692/4820 ms, verified 1705/4150 ms. All 60
+live-adapter records agreed within the 0.5% tolerance; the only disagreement
+was the injected fault case.
+
+- Expand `cases.jsonl` to 30–50 cases. — done (38).
+- Run repeated warm and cold trials. — remaining (one warm trial retained).
+- Export raw JSON/CSV and a reproducible summary. — done for the first run
+  (`currency-evaluate --a2a-endpoint <url> --live-rates`).
 - Calculate success rate, relative numeric error, tool-selection accuracy, A2A
-  completion, recovery, median/p95 latency, tokens, and estimated cost.
-- Manually inspect and classify failures.
+  completion, recovery, median/p95 latency, tokens, and estimated cost. —
+  success and latency done; tokens/cost and hosted-path metrics remaining.
+- Manually inspect and classify failures. — remaining.
 
 Exit condition: every published chart can be regenerated from retained raw data.
 
