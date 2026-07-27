@@ -32,12 +32,25 @@ Exit condition: `mcp_only` passes the basic, validation, and failure cases.
 
 ## Phase 3 — Google ADK over A2A
 
-- Point to the existing currency-agent repository and pin a commit.
-- Expose/verify its A2A v1.0 agent card and JSON-RPC endpoint.
-- Implement `RemoteCurrencyAgent` with the Microsoft Agent Framework A2A client.
-- Record any schema or protocol translation required.
+Status: implemented and locally verified on 2026-07-27. `a2a_only` and
+`verified` run end-to-end against a live ADK agent (Gemini 2.5 Flash + live
+Frankfurter rates via MCP); `verified` correctly flagged a 4.56% fixture/live
+disagreement.
 
-Exit condition: `a2a_only` works locally and its failures are typed.
+- Point to the existing currency-agent repository and pin a commit. — done;
+  `xbill9/currency-agent@aeef3c4`, adapted in `adk_agent/` (A2UI removed).
+- Expose/verify its A2A v1.0 agent card and JSON-RPC endpoint. — done; required
+  google-adk 2.5.0 (first release allowing a2a-sdk>=1.0). The upstream agent's
+  A2UI dependency pins a2a-sdk<0.4 (A2A v0.3.0) and cannot speak to the
+  Microsoft Agent Framework client (`MethodNotFoundError`: `SendMessage` vs
+  `message/send`). Findings recorded in `adk_agent/README.md`.
+- Implement `RemoteCurrencyAgent` with the Microsoft Agent Framework A2A client.
+  — done (`coordinator/a2a_remote.py`, `--a2a-endpoint` CLI flag).
+- Record any schema or protocol translation required. — done; remote replies
+  are prompted into one JSON object per target and parsed by pure functions
+  with typed protocol/transport/timeout/authentication failures.
+
+Exit condition met: `a2a_only` works locally and its failures are typed.
 
 ## Phase 4 — Microsoft Foundry hosting
 

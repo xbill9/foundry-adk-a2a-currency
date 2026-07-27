@@ -23,6 +23,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="in-process",
         help="rate-tool transport: in-process fixture or the local MCP stdio server",
     )
+    parser.add_argument(
+        "--a2a-endpoint",
+        default=None,
+        metavar="URL",
+        help="base URL of a live A2A v1.0 currency agent; defaults to the in-process fixture",
+    )
     parser.add_argument("--json", action="store_true", dest="as_json")
     return parser
 
@@ -44,10 +50,13 @@ async def _run(args: argparse.Namespace) -> int:
         if args.transport == "mcp-stdio"
         else DeterministicCurrencyAdapter(provider, source="local-mcp")
     )
-    coordinator = CurrencyCoordinator(
-        rate_tool,
-        DeterministicCurrencyAdapter(provider, source="local-a2a"),
-    )
+    if args.a2a_endpoint:
+        from coordinator.a2a_remote import A2ARemoteCurrencyAgent
+
+        remote_agent = A2ARemoteCurrencyAgent(args.a2a_endpoint)
+    else:
+        remote_agent = DeterministicCurrencyAdapter(provider, source="local-a2a")
+    coordinator = CurrencyCoordinator(rate_tool, remote_agent)
     run = await coordinator.run(request, BenchmarkMode(args.mode))
     if args.as_json:
         print(run.model_dump_json(indent=2))

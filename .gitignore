@@ -12,3 +12,5 @@ evaluations/results/*.jsonl
 evaluations/results/*.csv
 .azure/
 .azure
+adk_agent/.venv/
+adk_agent/agent.log
