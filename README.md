@@ -47,7 +47,7 @@ The first publishable version has only:
 - Microsoft Entra authentication via `DefaultAzureCredential`;
 - A2A agent-card discovery;
 - structured conversion results;
-- OpenTelemetry traces; and
+- hosted trace correlation, with benchmark trace-ID export still pending; and
 - 30–50 repeatable evaluation cases.
 
 Azure AI Search, Cosmos DB, Teams, Copilot Studio, and a custom web frontend are
@@ -57,7 +57,7 @@ explicitly out of scope for the MVP.
 
 ```text
 coordinator/       Framework-independent domain types and coordinator adapters
-adk_agent/         Integration notes/placeholders for the existing ADK agent
+adk_agent/         Runnable Google ADK agent exposed over A2A v1.0
 mcp_server/        Exchange-rate MCP server adapter
 evaluations/       Cases, runner, scorers, and generated results
 infra/             Foundry/azd deployment assets
@@ -147,9 +147,8 @@ Agent Framework, Foundry, Google ADK, and A2A packages.
   failures, fallback policy, disagreement/staleness warnings, CLI, MCP stdio
   server and client adapter (subprocess JSON-RPC round trip), per-mode
   evaluation summaries, 38 evaluation cases, and deterministic tests.
-- Not yet observed: live provider behavior, Google ADK interoperability,
-  MCP over a network transport, token usage, or cloud cost. Those claims
-  require configured downstream services and retained benchmark evidence.
+- Not yet measured: MCP over a network transport, token usage, cloud cost,
+  repeated warm/cold hosted distributions, or benchmark trace-ID export.
 - Observed on 2026-07-26: Foundry provisioning, Entra-authenticated deployment,
   an active Responses-protocol hosted agent, trace correlation, model tool
   selection, and deterministic verified output. See `infra/README.md`.

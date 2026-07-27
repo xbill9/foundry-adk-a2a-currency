@@ -23,7 +23,7 @@ async def run_currency_benchmark(
     target_currencies: list[str],
     mode: str = "verified",
 ) -> str:
-    """Run a currency benchmark mode using deterministic local fixture rates.
+    """Run one currency interoperability benchmark mode.
 
     Args:
         amount: Positive decimal monetary amount, passed as a string.
@@ -32,7 +32,9 @@ async def run_currency_benchmark(
         mode: mcp_only, a2a_only, or verified.
 
     Returns:
-        A structured JSON benchmark result. Fixture values are not live quotes.
+        A structured JSON result whose source fields identify live versus
+        deterministic-fixture adapters. Treat only sources containing
+        "deterministic-fixture" or "hosted-local" as non-live.
     """
     try:
         request = ConversionRequest(

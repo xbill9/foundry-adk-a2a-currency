@@ -25,8 +25,9 @@ model-level injection resistance, and hosted trace capture remain unobserved.
   (`coordinator/mcp_stdio.py`)
 - Exercise tool approval behavior and malicious tool-output cases. — partial;
   approval flows need a real MCP client host.
-- Capture component latency and trace IDs. — per-quote latency captured;
-  trace IDs need OpenTelemetry wiring.
+- Capture component latency and trace IDs. — per-quote latency and hosted
+  trace correlation observed; exporting trace IDs into benchmark records
+  remains.
 
 Exit condition: `mcp_only` passes the basic, validation, and failure cases.
 

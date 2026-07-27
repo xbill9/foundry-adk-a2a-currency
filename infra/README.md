@@ -39,9 +39,16 @@ Observed deployment result on 2026-07-26:
   `eadc314b-1a2d-4efa-be10-5d325db5065e` at the Foundry account scope resolved
   the failure.
 
-The MCP and A2A sources in version `1` are deterministic local adapters. Live
-MCP and Google ADK/A2A interoperability remains unobserved until real endpoint
-URLs replace the placeholders in `.env.example`.
+Version `1` used deterministic local adapters. Version `2`, deployed on
+2026-07-27, used live Frankfurter rates over MCP stdio and called the Google
+ADK agent on Cloud Run over A2A v1.0. The hosted endpoint completed all three
+benchmark modes; verified mode agreed exactly in the retained smoke result.
+See `docs/E2E_TESTING.md` for the tiered reproduction procedure.
+
+`deploy_live.sh` intentionally contains no project ID or key path. Set
+`GCP_PROJECT`; optionally set `GCP_REGION`, `CURRENCY_A2A_SERVICE`,
+`GEMINI_SECRET_NAME`, and `GEMINI_KEY_FILE`. `GEMINI_KEY_FILE` is used only
+when creating a missing Secret Manager secret.
 
 Before deployment, verify the latest official instructions:
 
