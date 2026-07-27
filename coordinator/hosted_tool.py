@@ -57,6 +57,10 @@ async def run_currency_benchmark(
         remote_agent = A2ARemoteCurrencyAgent(a2a_endpoint, source="hosted-adk-a2a")
     else:
         remote_agent = DeterministicCurrencyAdapter(provider, source="hosted-local-a2a")
-    coordinator = CurrencyCoordinator(rate_tool, remote_agent)
+    coordinator = CurrencyCoordinator(
+        rate_tool,
+        remote_agent,
+        timeout_seconds=float(os.getenv("CURRENCY_TIMEOUT_SECONDS", "10")),
+    )
     result = await coordinator.run(request, benchmark_mode)
     return result.model_dump_json()

@@ -1,4 +1,4 @@
-# Benchmark ADK A2A agent for Cloud Run. Build from within adk_agent/.
+# Benchmark ADK A2A agent + colocated MCP rate server for Cloud Run.
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
@@ -7,12 +7,12 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock agent.py ./
+COPY pyproject.toml uv.lock agent.py mcp_server.py start.sh ./
 
-RUN uv sync --frozen
+RUN uv sync --frozen && chmod +x start.sh
 
-# Cloud Run injects PORT; MCP_SERVER_URL and GOOGLE_API_KEY must be provided
-# at deploy time (use Secret Manager for the key, not an env literal).
+# Cloud Run injects PORT for the A2A app; the MCP server stays on localhost:8081.
+# GOOGLE_API_KEY must come from Secret Manager at deploy time, not an env literal.
 EXPOSE 8080
 
-CMD ["/bin/sh", "-c", "/app/.venv/bin/uvicorn agent:a2a_app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["/app/start.sh"]

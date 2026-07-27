@@ -36,6 +36,8 @@ services:
               value: ${CURRENCY_RATE_PROVIDER}
             - name: CURRENCY_RATE_TRANSPORT
               value: ${CURRENCY_RATE_TRANSPORT}
+            - name: CURRENCY_TIMEOUT_SECONDS
+              value: ${CURRENCY_TIMEOUT_SECONDS}
         kind: hosted
         name: foundry-adk-a2a-currency
         protocols:

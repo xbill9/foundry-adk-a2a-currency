@@ -66,11 +66,21 @@ variables (`CURRENCY_A2A_ENDPOINT`, `CURRENCY_RATE_PROVIDER`,
 - Deploy with `azd`. — done for version 1 (fixture adapters).
 - Use Entra identity/Foundry project connections instead of embedded secrets.
   — done (`DefaultAzureCredential`).
-- Remaining: expose the ADK A2A agent on a public endpoint (e.g. Cloud Run),
-  set `CURRENCY_A2A_ENDPOINT`, and redeploy so the remote Foundry agent
-  completes all three modes against live protocols.
+- Expose the ADK A2A agent publicly and redeploy the coordinator. — done
+  2026-07-27: `adk_agent` (agent + colocated MCP rate server) deployed to
+  Cloud Run (`currency-adk-a2a`, us-central1, scale-to-zero; Gemini key via
+  Secret Manager), hosted agent version 2 deployed via `infra/deploy_live.sh`
+  with `CURRENCY_A2A_ENDPOINT`, `CURRENCY_RATE_PROVIDER=frankfurter`,
+  `CURRENCY_RATE_TRANSPORT=mcp-stdio`, `CURRENCY_TIMEOUT_SECONDS=60`.
 
-Exit condition: a remote Foundry endpoint completes all three modes.
+Exit condition met: the remote Foundry endpoint completed all three modes on
+2026-07-27. verified mode returned agreed=true with relative_difference 0
+(hosted MCP frankfurter-live vs Cloud Run Gemini agent), elapsed 2.7 s;
+mcp_only elapsed 0.71 s. Operational findings: the 10 s default per-adapter
+timeout is too tight for cross-cloud cold starts (hence the env override); one
+cold-start reply omitted a requested target and was typed as a protocol
+failure; one transient `AzureDeveloperCLICredential` kill failed an azd deploy
+that succeeded on retry.
 
 ## Phase 5 — evaluation
 

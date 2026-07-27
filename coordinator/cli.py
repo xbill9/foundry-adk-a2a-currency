@@ -29,6 +29,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="URL",
         help="base URL of a live A2A v1.0 currency agent; defaults to the in-process fixture",
     )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=10,
+        help="per-adapter timeout; raise for remote endpoints with cold starts",
+    )
     parser.add_argument("--json", action="store_true", dest="as_json")
     return parser
 
@@ -56,7 +62,7 @@ async def _run(args: argparse.Namespace) -> int:
         remote_agent = A2ARemoteCurrencyAgent(args.a2a_endpoint)
     else:
         remote_agent = DeterministicCurrencyAdapter(provider, source="local-a2a")
-    coordinator = CurrencyCoordinator(rate_tool, remote_agent)
+    coordinator = CurrencyCoordinator(rate_tool, remote_agent, timeout_seconds=args.timeout_seconds)
     run = await coordinator.run(request, BenchmarkMode(args.mode))
     if args.as_json:
         print(run.model_dump_json(indent=2))

@@ -1,0 +1,41 @@
+#!/bin/bash
+# Deploy the full live cross-cloud loop:
+#   1. Gemini key -> GCP Secret Manager
+#   2. adk_agent (A2A v1.0 + colocated MCP rate server) -> Cloud Run
+#   3. Foundry hosted coordinator redeploy pointed at the Cloud Run endpoint
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+GCP_PROJECT="aisprint-491218"
+REGION="us-central1"
+SERVICE="currency-adk-a2a"
+
+echo "=== 1/3 Gemini key -> Secret Manager ==="
+if ! gcloud secrets describe gemini-api-key --project "$GCP_PROJECT" >/dev/null 2>&1; then
+  gcloud secrets create gemini-api-key --project "$GCP_PROJECT" \
+    --replication-policy=automatic --data-file="$HOME/gemini.key"
+fi
+COMPUTE_SA="$(gcloud projects describe "$GCP_PROJECT" --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+gcloud secrets add-iam-policy-binding gemini-api-key --project "$GCP_PROJECT" \
+  --member="serviceAccount:${COMPUTE_SA}" --role=roles/secretmanager.secretAccessor >/dev/null
+
+echo "=== 2/3 ADK agent -> Cloud Run ==="
+gcloud run deploy "$SERVICE" \
+  --project "$GCP_PROJECT" --region "$REGION" \
+  --source "$REPO_ROOT/adk_agent" \
+  --allow-unauthenticated \
+  --min-instances=0 --max-instances=2 --memory=1Gi --cpu=1 \
+  --set-secrets "GOOGLE_API_KEY=gemini-api-key:latest" \
+  --set-env-vars "MCP_SERVER_URL=http://127.0.0.1:8081/mcp,GENAI_MODEL=gemini-2.5-flash,GOOGLE_GENAI_USE_VERTEXAI=false"
+A2A_URL="$(gcloud run services describe "$SERVICE" --project "$GCP_PROJECT" --region "$REGION" --format='value(status.url)')"
+echo "Cloud Run A2A endpoint: $A2A_URL"
+curl -sf "$A2A_URL/health" && echo " <- health OK"
+
+echo "=== 3/3 Foundry coordinator redeploy ==="
+cd "$REPO_ROOT"
+azd env set CURRENCY_A2A_ENDPOINT "$A2A_URL" -e foundry-adk-a2a-currency-dev
+azd env set CURRENCY_RATE_PROVIDER frankfurter -e foundry-adk-a2a-currency-dev
+azd env set CURRENCY_RATE_TRANSPORT mcp-stdio -e foundry-adk-a2a-currency-dev
+azd deploy foundry-adk-a2a-currency -e foundry-adk-a2a-currency-dev
+
+echo "=== Done. Both halves deployed. ==="

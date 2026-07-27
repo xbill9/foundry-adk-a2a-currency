@@ -64,7 +64,10 @@ class FrankfurterRateProvider:
         if source_currency == target_currency:
             return Decimal(1), datetime.now(UTC)
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            # local_address pins the socket to IPv4; IPv6 to this host hangs in
+            # some sandboxes (same workaround as the upstream currency-agent).
+            transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+            async with httpx.AsyncClient(timeout=15, transport=transport) as client:
                 response = await client.get(
                     f"{self._base_url}/latest",
                     params={"base": source_currency, "symbols": target_currency},
