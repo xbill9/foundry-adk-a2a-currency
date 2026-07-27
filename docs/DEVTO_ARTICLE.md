@@ -1,13 +1,22 @@
 ---
-title: Can Microsoft Foundry Talk to Google ADK? Building and Benchmarking a Cross-Cloud A2A Agent
+title: Can Google ADK Talk to Microsoft Foundry on Azure? A Cross-Cloud A2A Benchmark
 published: false
 series: A2A
 tags: aiagent,googleadk,a2aprotocol,azure
 ---
 
-#### Two Clouds, One Currency Question
+This article provides a step-by-step guide to building and testing a
+cross-cloud currency agent. A coordinator hosted on Microsoft Foundry in Azure
+calls a Google ADK agent on Google Cloud over A2A v1.0, uses an MCP exchange-rate
+tool, and records what independent verification costs in latency.
 
-Most Agent-to-Agent (A2A) protocol demos stop at "look, the request succeeded." That's not interoperability — that's a smoke test. This article is about going further: a Microsoft Agent Framework coordinator, hosted on Microsoft Foundry in Azure, that discovers and delegates to a Google ADK agent running on Cloud Run in GCP — and then measures what that cross-cloud hop actually costs.
+#### What is This Project Trying to Do?
+
+Most Agent-to-Agent (A2A) protocol demos stop at "look, the request succeeded."
+That is a smoke test, not an interoperability benchmark. This project goes
+further: a Microsoft Agent Framework coordinator, hosted on Microsoft Foundry
+in Azure, discovers and delegates to a Google ADK agent running on Cloud Run in
+GCP, then measures what that cross-cloud hop actually costs.
 
 The questions, with numbers instead of vibes:
 
