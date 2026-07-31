@@ -7,6 +7,9 @@ dependencies = [
   "google-adk[a2a]==2.5.0",
   "a2a-sdk>=1.1,<2",
   "azure-identity==1.25.3",
+  # azure.identity.aio's default async transport imports aiohttp; without it the
+  # container raises ImportError on the first token request, not at build time.
+  "aiohttp>=3.10",
   "httpx==0.28.1",
   "uvicorn>=0.35.0",
 ]

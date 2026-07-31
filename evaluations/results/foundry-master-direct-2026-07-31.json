@@ -1,0 +1,24 @@
+{
+  "endpoint": "https://cog-cw457o4zfn3jc.services.ai.azure.com/api/projects/foundry-adk-master-dev/agents/currency-master-agent/endpoint/protocols/a2a",
+  "prompt": "Convert 250 GBP to USD and JPY.",
+  "card_skills": [
+    "currency-conversion"
+  ],
+  "card_fetch": {
+    "label": "authenticated agent-card GET",
+    "runs": 6,
+    "cold_s": 0.506,
+    "warm_median_s": 0.351,
+    "min_s": 0.295,
+    "max_s": 0.506
+  },
+  "a2a_message_send": {
+    "label": "A2A message/send",
+    "runs": 6,
+    "cold_s": 18.314,
+    "warm_median_s": 21.179,
+    "min_s": 18.314,
+    "max_s": 30.639
+  },
+  "last_reply": "{\"jsonrpc\": \"2.0\", \"id\": \"measure-1\", \"result\": {\"task\": {\"id\": \"caresp_88e3e742b3acf00800hdzY1HibHML58NrLktDm26iu6HIQiwuc\", \"contextId\": \"conv_88e3e742b3acf00800PunELgVnhzJb8qX4jrP0xOVRIE023AbU\", \"status\": {\"state\": \"TASK_STATE_COMPLETED\", \"timestamp\": \"2026-07-31T01:57:56+00:00\"}, \"artifacts\": [{\"artifactId\": \"msg_88e3e742b3acf00800WFhHptU3PvjCgtSzBtlL2NsUsfJn7Fsm\", \"parts\": [{\"text\": \"{\\\"source"
+}

@@ -1,0 +1,72 @@
+{
+  "captured_utc": "2026-07-31T01:58:00Z",
+  "master": {
+    "cloud": "Azure",
+    "project": "foundry-adk-master-dev",
+    "region": "eastus2",
+    "model": "gpt-5-mini",
+    "agent": "currency-master-agent"
+  },
+  "client": {
+    "cloud": "Google Cloud Run",
+    "service": "foundry-master-adk-client",
+    "region": "us-central1",
+    "auth": "Entra service principal via Secret Manager"
+  },
+  "prompt": "Convert 250 GBP to USD and JPY.",
+  "direct_from_workstation": {
+    "endpoint": "https://cog-cw457o4zfn3jc.services.ai.azure.com/api/projects/foundry-adk-master-dev/agents/currency-master-agent/endpoint/protocols/a2a",
+    "prompt": "Convert 250 GBP to USD and JPY.",
+    "card_skills": [
+      "currency-conversion"
+    ],
+    "card_fetch": {
+      "label": "authenticated agent-card GET",
+      "runs": 6,
+      "cold_s": 0.506,
+      "warm_median_s": 0.351,
+      "min_s": 0.295,
+      "max_s": 0.506
+    },
+    "a2a_message_send": {
+      "label": "A2A message/send",
+      "runs": 6,
+      "cold_s": 18.314,
+      "warm_median_s": 21.179,
+      "min_s": 18.314,
+      "max_s": 30.639
+    },
+    "last_reply": "{\"jsonrpc\": \"2.0\", \"id\": \"measure-1\", \"result\": {\"task\": {\"id\": \"caresp_88e3e742b3acf00800hdzY1HibHML58NrLktDm26iu6HIQiwuc\", \"contextId\": \"conv_88e3e742b3acf00800PunELgVnhzJb8qX4jrP0xOVRIE023AbU\", \"status\": {\"state\": \"TASK_STATE_COMPLETED\", \"timestamp\": \"2026-07-31T01:57:56+00:00\"}, \"artifacts\": [{\"artifactId\": \"msg_88e3e742b3acf00800WFhHptU3PvjCgtSzBtlL2NsUsfJn7Fsm\", \"parts\": [{\"text\": \"{\\\"source"
+  },
+  "via_cloud_run": {
+    "runs_s": [
+      23.444459,
+      20.186159,
+      18.882507,
+      29.546916,
+      23.85182
+    ],
+    "median_s": 23.444,
+    "min_s": 18.882507,
+    "max_s": 29.546916,
+    "first_request_fresh_revision_s": 20.847,
+    "all_results_correct": true
+  },
+  "correctness": {
+    "GBP_USD": {
+      "rate": "1.3389",
+      "converted": "334.7250"
+    },
+    "GBP_JPY": {
+      "rate": "218.15",
+      "converted": "54537.50"
+    },
+    "source": "frankfurter-live",
+    "observed_at": "2026-07-30T00:00:00+00:00"
+  },
+  "infra_timings_s": {
+    "azd_provision": 64,
+    "azd_deploy": 116,
+    "dataplane_rbac_propagation": 105
+  }
+}

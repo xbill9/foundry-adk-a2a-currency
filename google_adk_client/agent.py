@@ -5,7 +5,7 @@ import os
 import httpx
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 
-from entra_auth import EntraAuth
+from .entra_auth import EntraAuth
 
 CARD_PATH = "agentCard/v1.0"
 

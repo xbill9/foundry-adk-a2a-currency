@@ -4,7 +4,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
-COPY pyproject.toml uv.lock agent.py ./
+# entra_auth.py must ship with agent.py; ADK imports the directory as a package.
+COPY pyproject.toml uv.lock agent.py entra_auth.py ./
 RUN uv sync --frozen
 
 EXPOSE 8080
