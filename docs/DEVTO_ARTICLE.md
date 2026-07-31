@@ -3,12 +3,18 @@ title: Can Google ADK Talk to Microsoft Foundry on Azure? A Cross-Cloud A2A Benc
 published: false
 series: A2A
 tags: aiagent,googleadk,a2aprotocol,azure
+cover_image: https://raw.githubusercontent.com/xbill9/foundry-adk-a2a-currency/main/devto-cover.png
 ---
 
 This article provides a step-by-step guide to building and testing a
 cross-cloud currency agent. A coordinator hosted on Microsoft Foundry in Azure
 calls a Google ADK agent on Google Cloud over A2A v1.0, uses an MCP exchange-rate
 tool, and records what independent verification costs in latency.
+
+The repository now also contains the mirror image of that path — an ADK client
+on Cloud Run calling a Foundry-hosted master agent over A2A with Microsoft
+Entra authentication — because "which side is the client" turns out to change
+almost everything about the setup.
 
 #### What is This Project Trying to Do?
 
@@ -110,7 +116,7 @@ Worse, the two ecosystems had mutually exclusive dependency pins at the time of 
 Two more v1.0 observations worth knowing:
 
 - The v1.0 agent card moved `url`/`protocolVersion` into a `supportedInterfaces` array.
-- ADK auto-advertises MCP tools (`get_exchange_rate`) as A2A skills on the card — your remote agent's card documents its toolbox for free.
+- ADK auto-advertises MCP tools (`convert_currency`) as A2A skills on the card — your remote agent's card documents its toolbox for free.
 
 After the version alignment, the answer to research question 1 is **yes**: the Microsoft Agent Framework client consumed the ADK-generated card and delegated over A2A v1.0 with no schema translation beyond prompting the agent to answer in parseable JSON.
 
@@ -154,6 +160,92 @@ gcloud run deploy currency-adk-a2a \
 
 `--min-instances=0` means the verifier costs nothing while idle. (Ask me how I know to check `min-instances` on old GPU services. Actually, don't.)
 
+One detail that only breaks in the cloud: ADK's `to_a2a()` bakes a host, port,
+and scheme into the published agent card. Left at its local default, a Cloud
+Run agent hands out a card advertising `http://127.0.0.1:10001`, and the
+Foundry client dutifully tries to call itself. The container reads
+`A2A_PUBLIC_URL` instead — which the deploy script can only set on a *second*
+pass, because Cloud Run does not tell you the service URL until after the first
+deploy:
+
+```bash
+gcloud run deploy "$SERVICE" --source adk_agent ...
+A2A_URL="$(gcloud run services describe "$SERVICE" --format='value(status.url)')"
+gcloud run services update "$SERVICE" --update-env-vars "A2A_PUBLIC_URL=${A2A_URL}"
+```
+
+#### The Other Direction: ADK Calls Foundry
+
+Everything above has Azure as the client and Google as the server. The obvious
+next question is whether it works the other way around, so the repo also carries
+the reverse path as a separate experiment — `google_adk_client/` and
+`foundry_master/`:
+
+```text
+Google Cloud Run
+Google ADK client (RemoteA2aAgent)
+      |
+      +-- A2A v1.0 / JSON-RPC + Microsoft Entra
+             |
+             v
+Microsoft Foundry hosted master agent    (Azure)
+      |
+      +-- MCP stdio --> Frankfurter rates
+```
+
+It is deliberately *not* the same demo with the arrow reversed. The tool stays
+with the master: Foundry owns the MCP rate tool and the arithmetic, and ADK is a
+thin authenticated proxy. Nothing calls anything recursively.
+
+Three things are different from the outbound direction, and all three are
+authentication or discovery problems rather than protocol problems:
+
+**Incoming A2A is opt-in and preview.** A hosted Foundry agent speaks the
+Responses protocol; the A2A endpoint has to be enabled with a PATCH that keeps
+both protocols and supplies the agent card the remote side will read:
+
+```python
+{
+    "agent_card": {"description": ..., "version": "1.0", "skills": [...]},
+    "agent_endpoint": {"protocol_configuration": {"responses": {}, "a2a": {}}},
+}
+```
+
+**Even the agent card requires a token.** There is no anonymous
+`/.well-known/agent-card.json` here — the card lives at
+`<agent>/endpoint/protocols/a2a/agentCard/v1.0` behind Entra, and the caller's
+service principal needs the **Foundry Agent Consumer** role on the project.
+Discovery itself is an authenticated call, so a "card not found" is far more
+likely to be a role assignment than a wrong path.
+
+**The Google side needs a credential that is not a Google credential.** The ADK
+container authenticates to Azure with `DefaultAzureCredential`, so the client
+secret lives in Google Secret Manager and is injected at deploy time — never in
+source, never in the manifest. An `httpx.Auth` adapter caches the token, refreshes
+it five minutes before expiry, and stamps the A2A version on every request:
+
+```python
+class EntraAuth(httpx.Auth):
+    async def async_auth_flow(self, request):
+        if self._token is None or self._token.expires_on - 300 <= time.time():
+            self._token = await self._credential.get_token("https://ai.azure.com/.default")
+        request.headers["Authorization"] = f"Bearer {self._token.token}"
+        request.headers["A2A-Version"] = "1.0"
+        yield request
+```
+
+```bash
+./infra/deploy_foundry_master.sh          # deploy, then enable incoming A2A
+export FOUNDRY_MASTER_A2A_ENDPOINT="https://.../endpoint/protocols/a2a"
+./infra/deploy_google_adk_client.sh       # ADK proxy on Cloud Run, secret from Secret Manager
+```
+
+Status, stated plainly: this direction is implemented and covered by unit tests
+(card URL construction, the protocol-preserving PATCH body, and the Entra header
+flow), but it has **not** been deployed end to end at the time of writing, so
+there are no latency numbers for it below. The benchmark results in this article
+are all from the Azure → GCP direction.
+
 #### How to Run It
 
 Everything local runs credential-free on fixtures first:
@@ -162,14 +254,16 @@ Everything local runs credential-free on fixtures first:
 git clone https://github.com/xbill9/foundry-adk-a2a-currency
 cd foundry-adk-a2a-currency
 pip3 install --user -e ".[dev]"
-pytest                      # 35 deterministic tests, no cloud, no model calls
+pytest                      # 45 deterministic tests, no cloud, no model calls
 currency-benchmark 100 USD EUR --mode verified --transport mcp-stdio
 ```
 
-To go live locally, start the ADK agent (needs `GOOGLE_API_KEY`):
+To go live locally, start the ADK agent's colocated MCP rate server and then the
+agent itself (needs `GOOGLE_API_KEY`):
 
 ```bash
 cd adk_agent && uv sync
+MCP_PORT=8081 uv run python mcp_server.py &
 MCP_SERVER_URL=http://127.0.0.1:8081/mcp uv run uvicorn agent:a2a_app --port 10001
 ```
 
@@ -211,16 +305,27 @@ The two numbers I care most about:
 
 On the fully hosted path (Azure coordinator → GCP agent), the remote Foundry endpoint completed all three modes: `mcp_only` in 0.71 s, `verified` in 2.7 s with `agreed: true` and `relative_difference: 0`. One warm-path anecdote, not a distribution — repeated warm/cold trials and token/cost accounting are the remaining evaluation work.
 
+The hosted coordinator is now at version 4, with the per-adapter timeout raised
+to 120 s and one deliberate piece of rudeness added: it **fails closed**. If
+`CURRENCY_A2A_ENDPOINT` is unset, the hosted tool returns a configuration error
+instead of quietly answering from deterministic fixtures. A benchmark that can
+silently degrade to fixtures is a benchmark that will eventually publish fixture
+numbers as live ones. Local fixture runs still work, but you have to ask for
+them by name (`CURRENCY_ALLOW_LOCAL_FIXTURES=true`).
+
 #### Lessons Learned
 
 1. **A2A version skew fails loud but late.** The client happily fetched a v0.3.0 card and then called v1.0 methods. Check the `a2a-sdk` major version on *both* sides before you debug anything else; `MethodNotFoundError` is the signature.
 2. **Extension packages can pin you to an old protocol.** A2UI held the whole agent at A2A v0.3.0. Protocol-adjacent extras deserve a dependency audit before you commit to them.
-3. **Default timeouts assume one cloud.** The coordinator's 10 s per-adapter timeout was generous locally and fatal cross-cloud: a Cloud Run cold start plus multi-target Gemini generation blew straight through it. It's now configurable, set to 60 s for remote endpoints.
+3. **Default timeouts assume one cloud.** The coordinator's 10 s per-adapter timeout was generous locally and fatal cross-cloud: a Cloud Run cold start plus multi-target Gemini generation blew straight through it. It's now configurable — 60 s is enough locally, and the hosted deployment runs at 120 s.
 4. **Cold starts don't just add latency — they change behavior.** One cold-start reply omitted one of the requested targets entirely. Because parsing is strict, it surfaced as a typed `protocol` failure instead of a silently incomplete answer. Design for partial replies.
 5. **Preview deploy tooling has transient moods.** One `azd deploy` died with `AzureDeveloperCLICredential: signal: killed` and succeeded unchanged on retry. Retry before you bisect.
 6. **IPv6 can hang quietly.** Frankfurter calls from some sandboxed environments hang on IPv6 and surface as empty-message timeouts. Pinning the client socket to IPv4 fixed it — the same workaround the original currency agent shipped with, which I removed as "sandbox-only" and then reinstated a day later. Respect the workarounds you inherit.
 7. **Keep the model out of the arithmetic.** Both `gpt-5-mini` and `gemini-2.5-flash` respected "call the tool, never calculate" — and because all math is `Decimal` in deterministic code, agreement checks compare numbers, not model prose.
 8. **Same-source verification isolates the protocol.** Pointing both paths at Frankfurter means a disagreement can only come from the protocol, the model, or the code. With live data on both sides: zero false disagreements in 60 records.
+9. **An agent card is only as portable as the URL inside it.** ADK's `to_a2a()` publishes whatever host it was constructed with, so a containerized agent needs its public URL injected — and that URL doesn't exist until the first deploy finishes. Plan for the two-pass deploy.
+10. **Reversing the arrow is an auth problem, not a protocol problem.** Calling *into* Foundry needs incoming A2A explicitly enabled (preview), an Entra token on every request including agent-card discovery, and the Foundry Agent Consumer data-plane role on the caller. The JSON-RPC part is the easy half.
+11. **Make the benchmark fail closed.** A hosted tool that falls back to fixtures when configuration is missing will hand you clean-looking numbers from nothing at all. Ours now refuses.
 
 #### So When is A2A Verification Worth It?
 

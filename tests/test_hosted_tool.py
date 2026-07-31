@@ -13,7 +13,8 @@ def test_hosted_tool_description_does_not_label_all_results_as_fixtures() -> Non
 
 
 @pytest.mark.asyncio
-async def test_hosted_tool_returns_structured_verified_result() -> None:
+async def test_hosted_tool_returns_structured_verified_result(monkeypatch) -> None:
+    monkeypatch.setenv("CURRENCY_ALLOW_LOCAL_FIXTURES", "true")
     payload = json.loads(
         await run_currency_benchmark("100", "usd", ["cad", "eur"], "verified")
     )
@@ -28,3 +29,14 @@ async def test_hosted_tool_returns_structured_validation_error() -> None:
     payload = json.loads(await run_currency_benchmark("-1", "USD", ["CAD"]))
 
     assert payload["error"] == "invalid_request"
+
+
+@pytest.mark.asyncio
+async def test_hosted_tool_fails_closed_without_google_endpoint(monkeypatch) -> None:
+    monkeypatch.delenv("CURRENCY_A2A_ENDPOINT", raising=False)
+    monkeypatch.delenv("CURRENCY_ALLOW_LOCAL_FIXTURES", raising=False)
+
+    payload = json.loads(await run_currency_benchmark("100", "USD", ["CAD"]))
+
+    assert payload["error"] == "configuration"
+    assert "CURRENCY_A2A_ENDPOINT is required" in payload["detail"]

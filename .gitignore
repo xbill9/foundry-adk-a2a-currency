@@ -10,5 +10,8 @@ build/
 evaluations/results/*.csv
 .azure/
 .azure
+.venv/
 adk_agent/.venv/
 adk_agent/agent.log
+foundry_master/coordinator/
+foundry_master/mcp_server/

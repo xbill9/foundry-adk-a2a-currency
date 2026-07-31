@@ -9,6 +9,7 @@ plain text parts, which is also what the benchmark needs to parse quotes.
 
 import logging
 import os
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from google.adk.a2a.utils.agent_to_a2a import to_a2a
@@ -22,13 +23,11 @@ load_dotenv()
 
 INSTRUCTION = (
     "You are a specialized assistant for currency conversions. "
-    "Your sole purpose is to use the 'get_exchange_rate' tool to answer questions about "
+    "Your sole purpose is to use the 'convert_currency' tool to answer questions about "
     "currency exchange rates. "
     "When asked to convert an amount, call the tool for each requested target currency, then "
-    "reply with exactly one JSON object per line of the form "
-    '{"source_currency": "<ISO code>", "target_currency": "<ISO code>", '
-    '"rate": <decimal>, "converted_amount": <decimal>} '
-    "and no other text. "
+    "copy each tool result exactly as one JSON object per line and return no other text. "
+    "Never calculate, alter, or verify a rate or converted amount yourself. "
     "If the user asks about anything other than currency conversion or exchange rates, "
     "politely state that you cannot help with that topic."
 )
@@ -47,10 +46,12 @@ root_agent = LlmAgent(
     ],
 )
 
+public_url = urlsplit(os.getenv("A2A_PUBLIC_URL", "http://127.0.0.1:10001"))
 a2a_app = to_a2a(
     root_agent,
-    host=os.getenv("HOST", "127.0.0.1"),
-    port=int(os.getenv("PORT", 10001)),
+    host=public_url.hostname or "127.0.0.1",
+    port=public_url.port or (443 if public_url.scheme == "https" else 80),
+    protocol=public_url.scheme or "http",
 )
 
 

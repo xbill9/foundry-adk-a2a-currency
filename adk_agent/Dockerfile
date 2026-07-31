@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-COPY pyproject.toml uv.lock agent.py mcp_server.py start.sh ./
+COPY pyproject.toml uv.lock agent.py mcp_server.py currency_conversion.py start.sh ./
 
 RUN uv sync --frozen && chmod +x start.sh
 

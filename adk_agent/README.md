@@ -14,7 +14,9 @@ A2UI lets this agent serve A2A v1.0.
   a2a-sdk 1.x clients call `SendMessage`; 0.3.x servers only route
   `message/send`. There is no version negotiation from the agent card.
 - The v1.0 agent card moved `url`/`protocolVersion` into `supportedInterfaces`.
-- ADK auto-advertises MCP tools (`get_exchange_rate`) as A2A skills on the card.
+- ADK auto-advertises MCP tools (`convert_currency`) as A2A skills on the card.
+- `convert_currency` performs multiplication with `Decimal`; Gemini only copies
+  its structured result and is never responsible for monetary arithmetic.
 - With A2UI removed, replies arrive as plain text parts, which
   `coordinator/a2a_remote.py` parses as one JSON object per target currency.
 
@@ -23,11 +25,12 @@ A2UI lets this agent serve A2A v1.0.
 The agent needs `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) in the environment or a
 `.env` file, and a running MCP exchange-rate server (default
 `http://127.0.0.1:8081/mcp`; override with `MCP_SERVER_URL`). The
-currency-agent repository's FastMCP server provides live Frankfurter rates:
+included FastMCP server provides live Frankfurter rates and deterministic
+conversion:
 
 ```bash
-cd ~/currency-agent && MCP_PORT=8081 uv run mcp-server/server.py &
 cd adk_agent && uv sync
+MCP_PORT=8081 uv run python mcp_server.py &
 MCP_SERVER_URL=http://127.0.0.1:8081/mcp uv run uvicorn agent:a2a_app --host 127.0.0.1 --port 10001
 ```
 

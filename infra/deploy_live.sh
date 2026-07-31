@@ -34,6 +34,9 @@ gcloud run deploy "$SERVICE" \
   --set-secrets "GOOGLE_API_KEY=${GEMINI_SECRET}:latest" \
   --set-env-vars "MCP_SERVER_URL=http://127.0.0.1:8081/mcp,GENAI_MODEL=gemini-2.5-flash,GOOGLE_GENAI_USE_VERTEXAI=false"
 A2A_URL="$(gcloud run services describe "$SERVICE" --project "$GCP_PROJECT" --region "$REGION" --format='value(status.url)')"
+gcloud run services update "$SERVICE" \
+  --project "$GCP_PROJECT" --region "$REGION" \
+  --update-env-vars "A2A_PUBLIC_URL=${A2A_URL}" >/dev/null
 echo "Cloud Run A2A endpoint: $A2A_URL"
 curl -sf "$A2A_URL/health" && echo " <- health OK"
 
@@ -42,6 +45,7 @@ cd "$REPO_ROOT"
 azd env set CURRENCY_A2A_ENDPOINT "$A2A_URL" -e foundry-adk-a2a-currency-dev
 azd env set CURRENCY_RATE_PROVIDER frankfurter -e foundry-adk-a2a-currency-dev
 azd env set CURRENCY_RATE_TRANSPORT mcp-stdio -e foundry-adk-a2a-currency-dev
+azd env set CURRENCY_TIMEOUT_SECONDS 120 -e foundry-adk-a2a-currency-dev
 azd deploy foundry-adk-a2a-currency -e foundry-adk-a2a-currency-dev
 
 echo "=== Done. Both halves deployed. ==="

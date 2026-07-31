@@ -46,6 +46,20 @@ async def run_currency_benchmark(
     except (InvalidOperation, ValidationError, ValueError) as exc:
         return json.dumps({"error": "invalid_request", "detail": str(exc)})
 
+    allow_fixtures = os.getenv("CURRENCY_ALLOW_LOCAL_FIXTURES", "").lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    a2a_endpoint = os.getenv("CURRENCY_A2A_ENDPOINT", "").strip()
+    if not a2a_endpoint and not allow_fixtures:
+        return json.dumps(
+            {
+                "error": "configuration",
+                "detail": "CURRENCY_A2A_ENDPOINT is required; local fixture fallback is disabled",
+            }
+        )
+
     provider = StaticRateProvider()
     if os.getenv("CURRENCY_RATE_TRANSPORT") == "mcp-stdio":
         from coordinator.mcp_stdio import McpStdioExchangeRateTool
@@ -53,7 +67,7 @@ async def run_currency_benchmark(
         rate_tool = McpStdioExchangeRateTool()
     else:
         rate_tool = DeterministicCurrencyAdapter(provider, source="hosted-local-mcp")
-    if a2a_endpoint := os.getenv("CURRENCY_A2A_ENDPOINT"):
+    if a2a_endpoint:
         from coordinator.a2a_remote import A2ARemoteCurrencyAgent
 
         remote_agent = A2ARemoteCurrencyAgent(a2a_endpoint, source="hosted-adk-a2a")
@@ -62,7 +76,7 @@ async def run_currency_benchmark(
     coordinator = CurrencyCoordinator(
         rate_tool,
         remote_agent,
-        timeout_seconds=float(os.getenv("CURRENCY_TIMEOUT_SECONDS", "10")),
+        timeout_seconds=float(os.getenv("CURRENCY_TIMEOUT_SECONDS", "120")),
     )
     result = await coordinator.run(request, benchmark_mode)
     return result.model_dump_json()

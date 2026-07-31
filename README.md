@@ -26,6 +26,52 @@ Microsoft Agent Framework (Python)
        +-- OpenTelemetry traces + evaluation results
 ```
 
+## Primary deployment: Foundry master calls Google
+
+The supported benchmark deployment is the target architecture above. Use
+`./infra/deploy_live.sh`: it deploys the Google ADK agent to Cloud Run, records
+its A2A endpoint in the Foundry environment, and then deploys the Foundry
+coordinator. Hosted execution fails closed when `CURRENCY_A2A_ENDPOINT` is
+missing, so a deployment cannot silently substitute fixture results.
+
+## Separate reverse-direction experiment
+
+The repository also retains a separate reverse call direction:
+
+```text
+Google Cloud Run
+Google ADK remote-agent client
+       |
+       +-- A2A v1.0 / JSON-RPC + Microsoft Entra
+              |
+              v
+Azure Foundry hosted master (Microsoft Agent Framework)
+       |
+       +-- MCP stdio --> exchange-rate server
+```
+
+The reverse-only components are `google_adk_client/` and `foundry_master/`.
+This path deliberately keeps ADK as the caller/proxy and Foundry as the master;
+it is not used by `infra/deploy_live.sh` and does not make the two agents call
+each other recursively.
+
+Deploy the Foundry master first, grant the Google-side service principal the
+**Foundry Agent Consumer** role, store its client secret in Google Secret
+Manager, then deploy the ADK client:
+
+```bash
+./infra/deploy_foundry_master.sh
+export FOUNDRY_MASTER_A2A_ENDPOINT="https://.../endpoint/protocols/a2a"
+export GCP_PROJECT="your-project"
+export AZURE_TENANT_ID="..."
+export AZURE_CLIENT_ID="..."
+./infra/deploy_google_adk_client.sh
+```
+
+The helpers never accept a raw secret value. Create the
+`azure-foundry-client-secret` Secret Manager secret out of band or set
+`AZURE_CLIENT_SECRET_NAME` to an existing secret name.
+
 ## Research questions
 
 1. Can a Foundry-hosted Agent Framework agent discover and invoke a Google ADK

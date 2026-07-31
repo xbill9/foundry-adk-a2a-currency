@@ -17,7 +17,10 @@ azure.yaml
 .git/
 
 # Python
+.venv/
+**/.venv/
 __pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
 .mypy_cache/
@@ -36,3 +39,17 @@ node_modules/
 # Docker (not used in code deploy)
 Dockerfile
 .dockerignore
+
+# Components and evidence not used by the root Foundry hosted agent
+adk_agent/
+bedrock-foundry-a2a-currency/
+foundry_master/
+google_adk_client/
+tests/
+evaluations/
+docs/
+infra/
+*.png
+*.md
+*.log
+uv.lock
